@@ -69,8 +69,20 @@ int main()
     //cout << nCDF(0) << endl;
     //cout << nCDF(1.96) << endl;
     double call, put;
+
     call = bsCall(100, 100, 0.05, 0.2, 0.5);
     put = bsPut(100, 100, 0.05, 0.2, 0.5);
+
+    int simSizes[] = {1000, 10000, 100000, 1000000};
+    int n = sizeof(simSizes)/sizeof(simSizes[0]);
+    for(int i=0; i<n; i++)
+    {
+        int N = simSizes[i];
+        double mc = mcCall(100, 100, 0.05, 0.2, 0.5, N);
+        double error = fabs(mc - call);
+        cout << "N: " << N << " " << "MC: " << mc << " " << "error: " << error << endl;
+    }
+
     cout << "Call price: " << fixed << setprecision(2) << call << endl;
     cout << "Put price: " << fixed << setprecision(2) << put << endl;
     cout << "Gap: " << parityCheck(call, put, 100, 100, 0.05, 0.5) << endl;
