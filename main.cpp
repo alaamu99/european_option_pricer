@@ -4,6 +4,8 @@
 #include <random>
 using namespace std;
 
+const double pi = acos(-1.0);
+
 double nCDF(double x)
     {
         double y;
@@ -63,12 +65,78 @@ double mcCall(double s, double k, double r, double sigma, double T, int nSims)
     return exp(-r*T)*sumPayOff/nSims;
 }
 
+double callDelta(double d1)
+{
+    return nCDF(d1);
+}
+
+double putDelta(double d1)
+{
+    return (nCDF(d1) - 1);
+}
+
+double nPDF(double x)
+{
+    double y;
+    y = exp(-pow(x, 2)/2)/sqrt(2*pi);
+    return y;
+}
+
+double Gamma(double d1, double s, double sigma, double T)
+{
+    return nPDF(d1)/(s*sigma*sqrt(T));      //same for both call and put
+}
+
+double Vega(double d1, double s, double T)
+{
+    return nPDF(d1)*s*sqrt(T);      //same for both call and put
+}
+
+double fdDelta(double s, double k, double r, double sigma, double T, double relBump)
+{
+    double h = (relBump*s)/100;
+    double up_price, down_price, slope;
+    up_price=bsCall(s+h, k, r, sigma, T);
+    down_price=bsCall(s-h, k, r, sigma, T);
+    slope = (up_price-down_price)/(2*h);
+    cout << "Bump value: " << h << endl;
+    return slope;
+}
+
+double fdGamma(double s, double k, double r, double sigma, double T, double relBump)
+{
+    double price_up, price_mid, price_down, slope;
+    double h = (relBump * s)/100;
+    price_up=bsCall(s+h, k, r, sigma, T);
+    price_mid = bsCall(s, k, r, sigma, T);
+    price_down = bsCall(s-h, k, r, sigma, T);
+    slope = (price_up-2*price_mid+price_down)/pow(h, 2);
+    cout << "Bump value: " << h << endl;
+    return slope;
+
+}
+
+double fdVega(double s, double k, double r, double sigma, double T, double relBump)
+{
+    double vol_up, vol_down, h, slope;
+    h=(relBump*s)/100;
+    vol_up = bsCall(s, k, r, sigma+h, T);
+    vol_down = bsCall(s, k, r, sigma-h, T);
+    slope = (vol_up - vol_down)/(2*h);
+    cout << "Bump value: " << h << endl;
+    return slope;
+}
+
 int main()
 {
     cout << "Pricer ready ✅" << endl;
     //cout << nCDF(0) << endl;
     //cout << nCDF(1.96) << endl;
     double call, put;
+    double D1, D2;
+
+    D1 = d1(100, 100, 0.05, 0.2, 0.5);
+    D2 = d2(100, 100, 0.05, 0.2, 0.5);
 
     call = bsCall(100, 100, 0.05, 0.2, 0.5);
     put = bsPut(100, 100, 0.05, 0.2, 0.5);
@@ -83,10 +151,23 @@ int main()
         cout << "N: " << N << " " << "MC: " << mc << " " << "error: " << error << endl;
     }
 
-    cout << "Call price: " << fixed << setprecision(2) << call << endl;
-    cout << "Put price: " << fixed << setprecision(2) << put << endl;
+    cout << "Call price: " << fixed << setprecision(4) << call << endl;
+    cout << "Put price: " << fixed << setprecision(4) << put << endl;
     cout << "Gap: " << parityCheck(call, put, 100, 100, 0.05, 0.5) << endl;
     cout << "MC price is: " << mcCall(100, 100, 0.05, 0.2, 0.5, 100000) << endl;
+
+    cout << "Delta call: " << callDelta(D1) << endl;
+    cout << "Delta put: " << putDelta(D1) << endl;
+    cout << "Option Gamma: " << Gamma(D1, 100, 0.2, 0.5) << endl;
+    cout << "Option Vega: " << Vega(D1, 100, 0.5) << endl;
+
+    cout << "‼️ Please note that big bumps like 10% results in inacurate FD estimation\nPlease keep it under 0.01% ‼️"
+    << endl <<"Finite difference delta results:\n" 
+    << fixed << setprecision(6) << fdDelta(100, 100, 0.05, 0.2, 0.5, 0.01) << endl;
+
+    cout << "Finite difference gamma results:\n" << fixed << setprecision(6) << fdGamma(100, 100, 0.05, 0.2, 0.5, 0.01) << endl;
+
+    cout << "Finite difference vega results:\n" << fixed << setprecision(6) << fdVega(100, 100, 0.05, 0.2, 0.5, 0.01) << endl;
 
     return 0;
 }
