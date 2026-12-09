@@ -127,8 +127,92 @@ double fdVega(double s, double k, double r, double sigma, double T, double relBu
     return slope;
 }
 
+double nextPrice(double s, double mu, double sigma, double dt, double z)
+{
+    double s_dt;
+    s_dt = s*exp((mu - pow(sigma, 2)/2)*dt + sigma*sqrt(dt)*z);
+    return s_dt;
+}
+
+double callDeltaFull(double s, double k, double r, double sigma, double tau)
+{
+    double d1;
+    d1 = (log(s/k) + (r+0.5*pow(sigma, 2))*tau)/(sigma*sqrt(tau));
+    return nCDF(d1);
+}
+
+double updateOnePath(double s, double r, double dt, double delta_today, double delta_yesterday, double B)
+{
+    B = B*exp(r*dt) - (delta_today - delta_yesterday)*s;
+    return B;
+}
+
+double onePathHedge(double s, double k, double r, double sigma, double T, int N, double dt, mt19937& gen)
+{
+    double tau, t;
+    double c_0;
+    double delta_0;
+    double B;
+    double payOff = 0;
+    double profitNlosses = 0;
+    double delta;
+    double z;
+    tau = T - t;
+
+    normal_distribution<double> N01(0.0, 1.0);
+
+    c_0 = bsCall(s, k, r, sigma, T);
+    delta_0 = callDeltaFull(s, k, r, sigma, T);
+    B = c_0 - delta_0*s;
+    
+
+    for(int i=0; i<N; i++)
+    {
+        tau = T -(i+1)*dt;
+        z = N01(gen);
+        s = nextPrice(s, 0.05, 0.2, dt, z);
+        if(i < N-1)
+        {
+            delta = callDeltaFull(s, k, r, sigma, tau);
+            B = updateOnePath(s, r, dt, delta, delta_0, B);
+            delta_0 = delta;
+        }
+        else
+        {
+            B = updateOnePath(s, r, dt, delta_0, delta_0, B);
+        }
+          if (i%100==0)
+          {
+            cout << "Stock Price: " << fixed << setprecision(2) << s << endl;
+            cout << "Stock Delta: " << delta << endl;
+          }
+    }
+
+    payOff = max(s-k, 0.0);
+    profitNlosses = B + delta_0*s - payOff;
+
+    cout << "Final s: " << fixed << setprecision(4) << s << endl;
+    cout << "Payoff: " << fixed << setprecision(4) << payOff << endl;
+    cout << "P&L: " << fixed << setprecision(4)<< profitNlosses << endl;
+
+    return profitNlosses;
+}
+
 int main()
 {
+    mt19937 gen(42);
+    int N = 252;
+    int M = 1000;
+    double T = 0.5;
+    double dt = T/N;
+    double s = 100;
+    double k = 100;
+    double r = 0.05;
+    double sigma = 0.2;
+    double mean,variance, sd;
+    double sumOfPaths=0;
+    double sumOfPathsSquared=0;
+  
     cout << "Pricer ready ✅" << endl;
     //cout << nCDF(0) << endl;
     //cout << nCDF(1.96) << endl;
@@ -151,7 +235,24 @@ int main()
         cout << "N: " << N << " " << "MC: " << mc << " " << "error: " << error << endl;
     }
 
-    cout << "Call price: " << fixed << setprecision(4) << call << endl;
+    for(int i=0; i<M; i++)
+    {
+        double pnl;
+        pnl = onePathHedge(s, k, r, sigma, T, N, dt, gen);
+        sumOfPaths += pnl;
+        sumOfPathsSquared += pnl*pnl;
+    }
+    mean = sumOfPaths/M;
+    variance = (sumOfPathsSquared/M) - mean*mean;
+    sd = sqrt(variance);
+
+    cout << "Mean: " << mean << endl;
+    cout << "Variance: " << variance << endl;
+    cout << "Standard deviation: " << sd << endl;
+
+
+
+    /***cout << "Call price: " << fixed << setprecision(4) << call << endl;
     cout << "Put price: " << fixed << setprecision(4) << put << endl;
     cout << "Gap: " << parityCheck(call, put, 100, 100, 0.05, 0.5) << endl;
     cout << "MC price is: " << mcCall(100, 100, 0.05, 0.2, 0.5, 100000) << endl;
@@ -167,7 +268,8 @@ int main()
 
     cout << "Finite difference gamma results:\n" << fixed << setprecision(6) << fdGamma(100, 100, 0.05, 0.2, 0.5, 0.01) << endl;
 
-    cout << "Finite difference vega results:\n" << fixed << setprecision(6) << fdVega(100, 100, 0.05, 0.2, 0.5, 0.01) << endl;
+    cout << "Finite difference vega results:\n" << fixed << setprecision(6) << fdVega(100, 100, 0.05, 0.2, 0.5, 0.01) << endl;***/
+
 
     return 0;
 }
