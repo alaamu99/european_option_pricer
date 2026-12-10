@@ -198,20 +198,47 @@ double onePathHedge(double s, double k, double r, double sigma, double T, int N,
     return profitNlosses;
 }
 
+bool nextRegime(bool currentState, double pCalmToStressed, double pStressedToCalm, mt19937& gen)
+{
+    uniform_real_distribution <double> U01(0.0, 1.0);
+    double u = U01(gen);
+
+    if(currentState==0 && u<pCalmToStressed){
+        //cout << "u: " << u << endl;
+        return 1;
+    }
+    else if(currentState==1 && u<pStressedToCalm)
+    {
+        //cout << "u: " << u << endl;
+        return 0;
+    }
+    else{
+        //cout << "u: " << u << endl;
+        return currentState;
+    }
+}
+
 int main()
 {
     mt19937 gen(42);
-    int N = 252;
-    int M = 1000;
-    double T = 0.5;
-    double dt = T/N;
+    normal_distribution <double> N01(0.0, 1.0);
+
+    double sigma;
     double s = 100;
     double k = 100;
+    double T = 0.5;
     double r = 0.05;
-    double sigma = 0.2;
+    int N = 126;
+    double mu = 0.05;
+    double dt = T/N;
+    bool currentState = 0;
     double mean,variance, sd;
     double sumOfPaths=0;
     double sumOfPathsSquared=0;
+     /***
+    int M = 1000;
+    double r = 0.05;
+    double sigma = 0.2;
   
     cout << "Pricer ready ✅" << endl;
     //cout << nCDF(0) << endl;
@@ -248,7 +275,7 @@ int main()
 
     cout << "Mean: " << mean << endl;
     cout << "Variance: " << variance << endl;
-    cout << "Standard deviation: " << sd << endl;
+    cout << "Standard deviation: " << sd << endl;***/
 
 
 
@@ -269,6 +296,37 @@ int main()
     cout << "Finite difference gamma results:\n" << fixed << setprecision(6) << fdGamma(100, 100, 0.05, 0.2, 0.5, 0.01) << endl;
 
     cout << "Finite difference vega results:\n" << fixed << setprecision(6) << fdVega(100, 100, 0.05, 0.2, 0.5, 0.01) << endl;***/
+
+    for (int i=0; i<N; i++)
+    {
+        double z = N01(gen);
+        double pnl = 0;
+
+        currentState = nextRegime(currentState, 0.02, 0.05, gen);
+        if(currentState==1)
+        {
+            sigma = 0.35;
+            s = nextPrice(s, mu, sigma, dt, z);
+        }
+        else
+        {
+            sigma = 0.15;
+            s = nextPrice(s, mu, sigma, dt, z);
+        }
+        pnl = onePathHedge(s, k, r, 0.227, T, N, dt, gen);
+
+        if(i%10==0)
+        {
+            cout << "---------Updates---------" << endl;
+            cout << "Today's stock price is: " << s << endl;
+            cout << "Profit and losses for one stock path: " << pnl << endl;
+            cout << "Sigma: " << sigma << endl;
+            cout << "Curent regime is: ";
+            if(currentState==1){ cout << "Stressed" << endl;}
+            else{cout << "Calm" << endl;}
+            
+        }   
+    }
 
 
     return 0;
