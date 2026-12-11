@@ -2,6 +2,7 @@
 #include <cmath>
 #include <iomanip>
 #include <random>
+#include <vector>
 using namespace std;
 
 const double pi = acos(-1.0);
@@ -215,7 +216,6 @@ bool nextRegime(bool currentState, double pCalmToStressed, double pStressedToCal
     }
 }
 
-
 double onePathHedgeRegime(double s, double k, double r, double sigmaHedge,double sigmaCalm, double sigmaStressed, double pCalmToStressed, double pStressedToCalm, double T, int N, double dt, int mode, mt19937& gen)
 {
     double tau, t;
@@ -229,6 +229,11 @@ double onePathHedgeRegime(double s, double k, double r, double sigmaHedge,double
     bool currentState = 0;
     double sigmaTrue;
     tau = T - t;
+    double sPrev=0;
+    double rToday=0;
+    vector <double> returnRecord;
+    double mean, variance, realisedVol;
+    double rSum;
 
     normal_distribution<double> N01(0.0, 1.0);
 
@@ -236,15 +241,33 @@ double onePathHedgeRegime(double s, double k, double r, double sigmaHedge,double
     delta_0 = callDeltaFull(s, k, r, sigmaHedge, T);
     B = c_0 - delta_0*s;
     
-
     for(int i=0; i<N; i++)
     {
         tau = T -(i+1)*dt;
         z = N01(gen);
+        realisedVol = sigmaHedge;
         currentState = nextRegime(currentState, pCalmToStressed, pStressedToCalm, gen);
         if(currentState == 1){sigmaTrue=sigmaStressed;}
         else{sigmaTrue=sigmaCalm;}
+        sPrev = s;
         s = nextPrice(s, 0.05, sigmaTrue, dt, z);
+        rToday = log(s/sPrev);
+        returnRecord.push_back(rToday);
+        if(returnRecord.size() > 20){returnRecord.erase(returnRecord.begin());}
+        if(returnRecord.size() == 20)
+        {
+            rSum=0;
+            variance=0;
+            for(double ret : returnRecord){rSum += ret;}
+            mean = rSum/20;
+            for(double ret : returnRecord){variance += pow(ret - mean, 2);}
+            variance = variance/19;
+            realisedVol = sqrt(variance/dt);
+
+        }
+        //cout << "Returns today: " << rToday << endl;
+        
+
         if(mode == 1)
         {
             if(i < N-1)
@@ -257,7 +280,21 @@ double onePathHedgeRegime(double s, double k, double r, double sigmaHedge,double
             {
                 B = updateOnePath(s, r, dt, delta_0, delta_0, B);
             }
-        }else{
+        }else if(mode == 2)
+        {
+            if(i < N-1)
+            {
+                delta = callDeltaFull(s, k, r, realisedVol, tau);
+                B = updateOnePath(s, r, dt, delta, delta_0, B);
+                delta_0 = delta;
+            }
+            else
+            {
+                B = updateOnePath(s, r, dt, delta_0, delta_0, B);
+            }
+        }
+        else
+        {
             if(i < N-1)
             {
                 delta = callDeltaFull(s, k, r, sigmaHedge, tau);
@@ -365,7 +402,7 @@ int main()
     cout << "Finite difference vega results:\n" << fixed << setprecision(6) << fdVega(100, 100, 0.05, 0.2, 0.5, 0.01) << endl;***/
 
     //******The naive hedger with sixed sigma under different regimes******
-    cout <<"******The naive hedger with fixed sigma under different regimes******" << endl;
+    cout <<"****** Naive hedger ******" << endl;
     for (int i=0; i<M; i++)
     {
         double z = N01(gen);
@@ -382,8 +419,11 @@ int main()
     cout << "Mean " << mean << endl;
     cout << "Standard deviation: " << sd << endl;
 
-    cout <<"******The Oracle hedger with switching sigma under different regimes******" << endl;
+
+    cout <<"****** Oracle hedger ******" << endl;
     gen.seed(42);
+
+
     sumOfPaths=0;
     sumOfPathsSquared=0;
     for (int i=0; i<M; i++)
@@ -392,6 +432,26 @@ int main()
         double pnl = 0;
 
         pnl = onePathHedgeRegime(s, k, r, sigma, sigmaCalm, sigmaStressed, pCalmtoStressed, pStressedtoCalm, T, N, dt, 1,gen);
+        sumOfPaths += pnl;
+        sumOfPathsSquared += pnl*pnl;
+    }
+    mean = sumOfPaths/M;
+    variance = (sumOfPathsSquared/M) - mean*mean;
+    sd = sqrt(variance);
+
+    cout << "Mean " << mean << endl;
+    cout << "Standard deviation: " << sd << endl;
+
+    cout <<"****** Realist hedger ******" << endl;
+
+    sumOfPaths=0;
+    sumOfPathsSquared=0;
+    for (int i=0; i<M; i++)
+    {
+        double z = N01(gen);
+        double pnl = 0;
+
+        pnl = onePathHedgeRegime(s, k, r, sigma, sigmaCalm, sigmaStressed, pCalmtoStressed, pStressedtoCalm, T, N, dt, 2,gen);
         sumOfPaths += pnl;
         sumOfPathsSquared += pnl*pnl;
     }
