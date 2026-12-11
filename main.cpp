@@ -204,18 +204,81 @@ bool nextRegime(bool currentState, double pCalmToStressed, double pStressedToCal
     double u = U01(gen);
 
     if(currentState==0 && u<pCalmToStressed){
-        //cout << "u: " << u << endl;
         return 1;
     }
     else if(currentState==1 && u<pStressedToCalm)
     {
-        //cout << "u: " << u << endl;
         return 0;
     }
     else{
-        //cout << "u: " << u << endl;
         return currentState;
     }
+}
+
+
+double onePathHedgeRegime(double s, double k, double r, double sigmaHedge,double sigmaCalm, double sigmaStressed, double pCalmToStressed, double pStressedToCalm, double T, int N, double dt, int mode, mt19937& gen)
+{
+    double tau, t;
+    double c_0;
+    double delta_0;
+    double B;
+    double payOff = 0;
+    double profitNlosses = 0;
+    double delta;
+    double z;
+    bool currentState = 0;
+    double sigmaTrue;
+    tau = T - t;
+
+    normal_distribution<double> N01(0.0, 1.0);
+
+    c_0 = bsCall(s, k, r, sigmaHedge, T);
+    delta_0 = callDeltaFull(s, k, r, sigmaHedge, T);
+    B = c_0 - delta_0*s;
+    
+
+    for(int i=0; i<N; i++)
+    {
+        tau = T -(i+1)*dt;
+        z = N01(gen);
+        currentState = nextRegime(currentState, pCalmToStressed, pStressedToCalm, gen);
+        if(currentState == 1){sigmaTrue=sigmaStressed;}
+        else{sigmaTrue=sigmaCalm;}
+        s = nextPrice(s, 0.05, sigmaTrue, dt, z);
+        if(mode == 1)
+        {
+            if(i < N-1)
+            {
+                delta = callDeltaFull(s, k, r, sigmaTrue, tau);
+                B = updateOnePath(s, r, dt, delta, delta_0, B);
+                delta_0 = delta;
+            }
+            else
+            {
+                B = updateOnePath(s, r, dt, delta_0, delta_0, B);
+            }
+        }else{
+            if(i < N-1)
+            {
+                delta = callDeltaFull(s, k, r, sigmaHedge, tau);
+                B = updateOnePath(s, r, dt, delta, delta_0, B);
+                delta_0 = delta;
+            }
+            else
+            {
+                B = updateOnePath(s, r, dt, delta_0, delta_0, B);
+            }
+        }
+    }
+
+    payOff = max(s-k, 0.0);
+    profitNlosses = B + delta_0*s - payOff;
+
+    //cout << "Final s: " << fixed << setprecision(4) << s << endl;
+    //cout << "Payoff: " << fixed << setprecision(4) << payOff << endl;
+    //cout << "P&L: " << fixed << setprecision(4)<< profitNlosses << endl;
+
+    return profitNlosses;
 }
 
 int main()
@@ -223,12 +286,17 @@ int main()
     mt19937 gen(42);
     normal_distribution <double> N01(0.0, 1.0);
 
-    double sigma;
+    double sigma = 0.227;
+    double sigmaCalm = 0.15;
+    double sigmaStressed = 0.35;
+    double pCalmtoStressed = 0.02;
+    double pStressedtoCalm = 0.05;
     double s = 100;
     double k = 100;
     double T = 0.5;
     double r = 0.05;
     int N = 126;
+    int M = 1000;
     double mu = 0.05;
     double dt = T/N;
     bool currentState = 0;
@@ -236,7 +304,6 @@ int main()
     double sumOfPaths=0;
     double sumOfPathsSquared=0;
      /***
-    int M = 1000;
     double r = 0.05;
     double sigma = 0.2;
   
@@ -297,37 +364,43 @@ int main()
 
     cout << "Finite difference vega results:\n" << fixed << setprecision(6) << fdVega(100, 100, 0.05, 0.2, 0.5, 0.01) << endl;***/
 
-    for (int i=0; i<N; i++)
+    //******The naive hedger with sixed sigma under different regimes******
+    cout <<"******The naive hedger with fixed sigma under different regimes******" << endl;
+    for (int i=0; i<M; i++)
     {
         double z = N01(gen);
         double pnl = 0;
 
-        currentState = nextRegime(currentState, 0.02, 0.05, gen);
-        if(currentState==1)
-        {
-            sigma = 0.35;
-            s = nextPrice(s, mu, sigma, dt, z);
-        }
-        else
-        {
-            sigma = 0.15;
-            s = nextPrice(s, mu, sigma, dt, z);
-        }
-        pnl = onePathHedge(s, k, r, 0.227, T, N, dt, gen);
-
-        if(i%10==0)
-        {
-            cout << "---------Updates---------" << endl;
-            cout << "Today's stock price is: " << s << endl;
-            cout << "Profit and losses for one stock path: " << pnl << endl;
-            cout << "Sigma: " << sigma << endl;
-            cout << "Curent regime is: ";
-            if(currentState==1){ cout << "Stressed" << endl;}
-            else{cout << "Calm" << endl;}
-            
-        }   
+        pnl = onePathHedgeRegime(s, k, r, sigma, sigmaCalm, sigmaStressed, pCalmtoStressed, pStressedtoCalm, T, N, dt, 0,gen);
+        sumOfPaths += pnl;
+        sumOfPathsSquared += pnl*pnl;
     }
+    mean = sumOfPaths/M;
+    variance = (sumOfPathsSquared/M) - mean*mean;
+    sd = sqrt(variance);
 
+    cout << "Mean " << mean << endl;
+    cout << "Standard deviation: " << sd << endl;
+
+    cout <<"******The Oracle hedger with switching sigma under different regimes******" << endl;
+    gen.seed(42);
+    sumOfPaths=0;
+    sumOfPathsSquared=0;
+    for (int i=0; i<M; i++)
+    {
+        double z = N01(gen);
+        double pnl = 0;
+
+        pnl = onePathHedgeRegime(s, k, r, sigma, sigmaCalm, sigmaStressed, pCalmtoStressed, pStressedtoCalm, T, N, dt, 1,gen);
+        sumOfPaths += pnl;
+        sumOfPathsSquared += pnl*pnl;
+    }
+    mean = sumOfPaths/M;
+    variance = (sumOfPathsSquared/M) - mean*mean;
+    sd = sqrt(variance);
+
+    cout << "Mean " << mean << endl;
+    cout << "Standard deviation: " << sd << endl;
 
     return 0;
 }
