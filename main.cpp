@@ -3,6 +3,7 @@
 #include <iomanip>
 #include <random>
 #include <vector>
+#include <fstream>
 using namespace std;
 
 const double pi = acos(-1.0);
@@ -233,7 +234,9 @@ double onePathHedgeRegime(double s, double k, double r, double sigmaHedge,double
     double rToday=0;
     vector <double> returnRecord;
     double mean, variance, realisedVol;
+    double mu = 0.05;
     double rSum;
+    double sigmaUsed;
 
     normal_distribution<double> N01(0.0, 1.0);
 
@@ -250,7 +253,7 @@ double onePathHedgeRegime(double s, double k, double r, double sigmaHedge,double
         if(currentState == 1){sigmaTrue=sigmaStressed;}
         else{sigmaTrue=sigmaCalm;}
         sPrev = s;
-        s = nextPrice(s, 0.05, sigmaTrue, dt, z);
+        s = nextPrice(s, mu, sigmaTrue, dt, z);
         rToday = log(s/sPrev);
         returnRecord.push_back(rToday);
         if(returnRecord.size() > 20){returnRecord.erase(returnRecord.begin());}
@@ -272,6 +275,7 @@ double onePathHedgeRegime(double s, double k, double r, double sigmaHedge,double
         {
             if(i < N-1)
             {
+                sigmaUsed = sigmaTrue;
                 delta = callDeltaFull(s, k, r, sigmaTrue, tau);
                 B = updateOnePath(s, r, dt, delta, delta_0, B);
                 delta_0 = delta;
@@ -284,6 +288,7 @@ double onePathHedgeRegime(double s, double k, double r, double sigmaHedge,double
         {
             if(i < N-1)
             {
+                sigmaUsed = realisedVol;
                 delta = callDeltaFull(s, k, r, realisedVol, tau);
                 B = updateOnePath(s, r, dt, delta, delta_0, B);
                 delta_0 = delta;
@@ -297,6 +302,7 @@ double onePathHedgeRegime(double s, double k, double r, double sigmaHedge,double
         {
             if(i < N-1)
             {
+                sigmaUsed = sigmaHedge;
                 delta = callDeltaFull(s, k, r, sigmaHedge, tau);
                 B = updateOnePath(s, r, dt, delta, delta_0, B);
                 delta_0 = delta;
@@ -306,6 +312,16 @@ double onePathHedgeRegime(double s, double k, double r, double sigmaHedge,double
                 B = updateOnePath(s, r, dt, delta_0, delta_0, B);
             }
         }
+
+        /***if (i%5==0)
+    {
+        cout << "Day: " << i << endl;
+        cout << "regime: " << currentState << endl;
+        cout << "True sigma: " << sigmaTrue << endl;
+        cout << "Realised vol: " << realisedVol << endl;
+        cout << "Sigma hedge: " << sigmaHedge << endl;
+        cout << "Sigma used: " << sigmaUsed << endl;
+    }***/
     }
 
     payOff = max(s-k, 0.0);
@@ -338,8 +354,8 @@ int main()
     double dt = T/N;
     bool currentState = 0;
     double mean,variance, sd;
-    double sumOfPaths=0;
-    double sumOfPathsSquared=0;
+    double sumOfPaths;
+    double sumOfPathsSquared;
      /***
     double r = 0.05;
     double sigma = 0.2;
@@ -402,65 +418,78 @@ int main()
     cout << "Finite difference vega results:\n" << fixed << setprecision(6) << fdVega(100, 100, 0.05, 0.2, 0.5, 0.01) << endl;***/
 
     //******The naive hedger with sixed sigma under different regimes******
-    cout <<"****** Naive hedger ******" << endl;
-    for (int i=0; i<M; i++)
-    {
-        double z = N01(gen);
-        double pnl = 0;
 
-        pnl = onePathHedgeRegime(s, k, r, sigma, sigmaCalm, sigmaStressed, pCalmtoStressed, pStressedtoCalm, T, N, dt, 0,gen);
-        sumOfPaths += pnl;
-        sumOfPathsSquared += pnl*pnl;
-    }
-    mean = sumOfPaths/M;
-    variance = (sumOfPathsSquared/M) - mean*mean;
-    sd = sqrt(variance);
+    ofstream out("hedging_results.csv");
+    if (!out.is_open()) {cerr << "Could not open file" << endl; return 1; }
+    out << "scenario,hedger,pnl\n";
 
-    cout << "Mean " << mean << endl;
-    cout << "Standard deviation: " << sd << endl;
+    for(double pCalmToStressed=0; pCalmToStressed<0.03;pCalmToStressed+=0.02){
+        cout <<"****** Naive hedger ******" << endl;
+        gen.seed(42);
+        sumOfPaths=0;
+        sumOfPathsSquared=0;
+        for (int i=0; i<M; i++)
+        {
+            double pnl = 0;
+
+            pnl = onePathHedgeRegime(s, k, r, sigma, sigmaCalm, sigmaStressed, pCalmToStressed, pStressedtoCalm, T, N, dt, 0,gen);
+            sumOfPaths += pnl;
+            sumOfPathsSquared += pnl*pnl;
+
+            out << pCalmToStressed << ",naive," << pnl << "\n";     // in the naive loop
+        }
+        mean = sumOfPaths/M;
+        variance = (sumOfPathsSquared/M) - mean*mean;
+        sd = sqrt(variance);
+
+        cout << "Mean " << mean << endl;
+        cout << "Standard deviation: " << sd << endl;
 
 
-    cout <<"****** Oracle hedger ******" << endl;
-    gen.seed(42);
+        cout <<"****** Oracle hedger ******" << endl;
+        gen.seed(42);
+        sumOfPaths=0;
+        sumOfPathsSquared=0;
+        for (int i=0; i<M; i++)
+        {
+            double pnl = 0;
 
+            pnl = onePathHedgeRegime(s, k, r, sigma, sigmaCalm, sigmaStressed, pCalmToStressed, pStressedtoCalm, T, N, dt, 1,gen);
+            sumOfPaths += pnl;
+            sumOfPathsSquared += pnl*pnl;
 
-    sumOfPaths=0;
-    sumOfPathsSquared=0;
-    for (int i=0; i<M; i++)
-    {
-        double z = N01(gen);
-        double pnl = 0;
+            out << pCalmToStressed << ",oracle," << pnl << "\n";    // in the oracle loop
+        }
+        mean = sumOfPaths/M;
+        variance = (sumOfPathsSquared/M) - mean*mean;
+        sd = sqrt(variance);
 
-        pnl = onePathHedgeRegime(s, k, r, sigma, sigmaCalm, sigmaStressed, pCalmtoStressed, pStressedtoCalm, T, N, dt, 1,gen);
-        sumOfPaths += pnl;
-        sumOfPathsSquared += pnl*pnl;
-    }
-    mean = sumOfPaths/M;
-    variance = (sumOfPathsSquared/M) - mean*mean;
-    sd = sqrt(variance);
+        cout << "Mean " << mean << endl;
+        cout << "Standard deviation: " << sd << endl;
 
-    cout << "Mean " << mean << endl;
-    cout << "Standard deviation: " << sd << endl;
+        cout <<"****** Realist hedger ******" << endl;
+        gen.seed(42);
+        sumOfPaths=0;
+        sumOfPathsSquared=0;
+        for (int i=0; i<M; i++)
+        {
+            double pnl = 0;
 
-    cout <<"****** Realist hedger ******" << endl;
+            pnl = onePathHedgeRegime(s, k, r, sigma, sigmaCalm, sigmaStressed, pCalmToStressed, pStressedtoCalm, T, N, dt, 2,gen);
+            sumOfPaths += pnl;
+            sumOfPathsSquared += pnl*pnl;
 
-    sumOfPaths=0;
-    sumOfPathsSquared=0;
-    for (int i=0; i<M; i++)
-    {
-        double z = N01(gen);
-        double pnl = 0;
+            out << pCalmToStressed << ",realist," << pnl << "\n";   // in the realist loop
+        }
+        mean = sumOfPaths/M;
+        variance = (sumOfPathsSquared/M) - mean*mean;
+        sd = sqrt(variance);
 
-        pnl = onePathHedgeRegime(s, k, r, sigma, sigmaCalm, sigmaStressed, pCalmtoStressed, pStressedtoCalm, T, N, dt, 2,gen);
-        sumOfPaths += pnl;
-        sumOfPathsSquared += pnl*pnl;
-    }
-    mean = sumOfPaths/M;
-    variance = (sumOfPathsSquared/M) - mean*mean;
-    sd = sqrt(variance);
+        cout << "Mean " << mean << endl;
+        cout << "Standard deviation: " << sd << endl;
+}
 
-    cout << "Mean " << mean << endl;
-    cout << "Standard deviation: " << sd << endl;
+    out.close();
 
     return 0;
 }
